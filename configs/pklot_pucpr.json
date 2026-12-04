@@ -1,0 +1,25 @@
+{
+ "title": "PKLot PUCPR 2012-10-29 (oblique camera)",
+ "video": "data/pklot/PUCPR_2012-10-29/frames.txt",
+ "layout": "configs/pklot_PUCPR_2012-10-29_slots.json",
+ "gt": "data/pklot/PUCPR_2012-10-29/gt.json",
+ "detector": {
+  "type": "yolo",
+  "weights": "yolo11x.pt",
+  "classes": [
+   "car",
+   "truck"
+  ],
+  "conf": 0.1,
+  "imgsz": 1920,
+  "tile": true
+ },
+ "occupancy": {
+  "footprint": 1.0,
+  "min_cover": 0.3,
+  "switch_frames": 1
+ },
+ "out_fps": 4,
+ "frame_period_s": 1.0,
+ "out_dir": "outputs/pklot_pucpr"
+}

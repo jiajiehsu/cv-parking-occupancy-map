@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Parking Occupancy - Live 2D Map</title>
+<style>
+  :root { --free:#3cb44b; --occ:#dc2828; --bg:#0f1720; --panel:#17212b; --text:#e6edf3; --muted:#8b98a5; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI","Noto Sans TC",sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; background:var(--panel); }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header .sub { color:var(--muted); font-size:13px; }
+  .live { display:inline-block; width:9px; height:9px; border-radius:50%; background:#e5484d; margin-right:6px; animation:blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity:.25; } }
+  .stats { display:grid; grid-template-columns:repeat(5, 1fr); gap:12px; padding:14px 20px 0; }
+  .card { background:var(--panel); border-radius:10px; padding:12px 16px; }
+  .card .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+  .card .v { font-size:28px; font-weight:700; margin-top:4px; }
+  .v.free { color:var(--free); } .v.occ { color:var(--occ); }
+  .grid { display:grid; grid-template-columns:1.25fr 1fr; gap:14px; padding:14px 20px; }
+  .panel { background:var(--panel); border-radius:10px; padding:12px; }
+  .panel h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; }
+  #cam { width:100%; border-radius:6px; display:block; background:#000; min-height:200px; }
+  #map { width:100%; height:auto; background:#e9ecef; border-radius:6px; }
+  #map polygon { stroke:#444; stroke-width:1; transition:fill .4s; }
+  #map text { font-size:9px; fill:#fff; pointer-events:none; text-anchor:middle; }
+  #chart { width:100%; height:150px; }
+  .legend span { display:inline-block; width:12px; height:12px; border-radius:2px; margin:0 4px 0 12px; vertical-align:-2px; }
+  #tip { position:fixed; pointer-events:none; background:#000c; padding:4px 8px; border-radius:4px; font-size:12px; display:none; }
+  footer { color:var(--muted); font-size:12px; padding:0 20px 16px; }
+  .player { display:flex; align-items:center; gap:10px; margin-top:10px; }
+  .player button { width:38px; height:32px; border:0; border-radius:6px; background:#2b3a48; color:var(--text); font-size:15px; cursor:pointer; }
+  .player button:hover { background:#3a4d5f; }
+  .player input[type=range] { flex:1; accent-color:#f0b429; cursor:pointer; }
+  .player .time { font-variant-numeric:tabular-nums; color:var(--muted); font-size:13px; min-width:120px; text-align:right; }
+  .conn { font-size:12px; margin-left:10px; }
+  .conn.ok { color:var(--free); } .conn.bad { color:#f0b429; }
+  .live.paused { animation:none; background:#8b98a5; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1><span class="live" id="live"></span>Parking Occupancy &mdash; Live 2D Map<span class="conn" id="conn"></span></h1>
+       <div class="sub" id="title">loading&hellip;</div></div>
+  <div class="sub" id="meta"></div>
+</header>
+<div class="stats">
+  <div class="card"><div class="k">Free slots</div><div class="v free" id="free">-</div></div>
+  <div class="card"><div class="k">Occupied</div><div class="v occ" id="occ">-</div></div>
+  <div class="card"><div class="k">Occupancy rate</div><div class="v" id="rate">-</div></div>
+  <div class="card"><div class="k">Vehicles detected</div><div class="v" id="veh">-</div></div>
+  <div class="card"><div class="k">Detector latency</div><div class="v" id="lat">-</div></div>
+</div>
+<div class="grid">
+  <div class="panel"><h2>Camera view (detections + slot status)</h2><img id="cam" src="/stream/camera" alt="camera">
+    <div class="player">
+      <button id="pp" title="Play / pause (space)">&#10074;&#10074;</button>
+      <button id="back" title="Back 10 s (&larr;)">&#8634;</button>
+      <input type="range" id="seek" min="0" max="0" value="0" step="1">
+      <button id="fwd" title="Forward 10 s (&rarr;)">&#8635;</button>
+      <span class="time" id="time">0:00 / 0:00</span>
+    </div></div>
+  <div class="panel"><h2>2D map <span class="legend"><span style="background:var(--free)"></span>free<span style="background:var(--occ)"></span>occupied</span></h2>
+    <svg id="map" xmlns="http://www.w3.org/2000/svg"></svg>
+    <h2 style="margin-top:12px">Occupancy rate over time</h2><canvas id="chart"></canvas></div>
+</div>
+<footer id="foot"></footer>
+<div id="tip"></div>
+<script>
+const NS = "http://www.w3.org/2000/svg";
+let polys = {};
+async function loadLayout() {
+  let r;
+  try { r = await (await fetch("/api/layout")).json(); } catch (e) { setTimeout(loadLayout, 2000); return; }
+  if (!r.ready) { setTimeout(loadLayout, 1000); return; }
+  const svg = document.getElementById("map");
+  svg.setAttribute("viewBox", `0 40 ${r.width} ${r.height - 40}`);
+  for (const s of r.slots) {
+    const p = document.createElementNS(NS, "polygon");
+    p.setAttribute("points", s.points.map(q => q.join(",")).join(" "));
+    p.setAttribute("fill", "#999");
+    p.addEventListener("mousemove", e => { const t = document.getElementById("tip"); t.style.display = "block";
+      t.style.left = (e.clientX + 12) + "px"; t.style.top = (e.clientY + 12) + "px";
+      t.textContent = `slot ${s.id}: ${p.dataset.state || "?"}`; });
+    p.addEventListener("mouseleave", () => document.getElementById("tip").style.display = "none");
+    svg.appendChild(p); polys[s.id] = p;
+    if (r.slots.length <= 400) {
+      const c = s.points.reduce((a, q) => [a[0] + q[0] / s.points.length, a[1] + q[1] / s.points.length], [0, 0]);
+      const t = document.createElementNS(NS, "text"); t.setAttribute("x", c[0]); t.setAttribute("y", c[1] + 3);
+      t.textContent = s.id; svg.appendChild(t);
+    }
+  }
+}
+function drawChart(h) {
+  const cv = document.getElementById("chart"), W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W; cv.height = H; const g = cv.getContext("2d");
+  g.fillStyle = "#0f1720"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#2b3a48"; g.fillStyle = "#8b98a5"; g.font = "11px sans-serif";
+  for (const y of [0, .25, .5, .75, 1]) { const py = H - 18 - y * (H - 28); g.beginPath(); g.moveTo(34, py); g.lineTo(W, py); g.stroke();
+    g.fillText((y * 100) + "%", 2, py + 4); }
+  if (h.length < 2) return;
+  const t0 = h[0].t, t1 = h[h.length - 1].t || 1;
+  g.strokeStyle = "#f0b429"; g.lineWidth = 2; g.beginPath();
+  const gap = 3 * Math.max(...h.slice(1).map((p, i) => p.t - h[i].t).filter(d => d > 0).sort((a, b) => a - b).slice(0, 1), 1e-6);
+  h.forEach((p, i) => { const x = 34 + (W - 40) * (p.t - t0) / Math.max(t1 - t0, 1e-6), y = H - 18 - p.rate * (H - 28);
+    (i && p.t - h[i - 1].t <= Math.max(gap, 3 / fps)) ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();   // no line across seek jumps
+  g.fillStyle = "#8b98a5"; g.fillText(`t = ${t0}s`, 36, H - 4); g.fillText(`${t1}s`, W - 40, H - 4);
+}
+const fmt = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+let dragging = false, fps = 1, failures = 0, streamDown = false;
+const seekEl = document.getElementById("seek"), ppEl = document.getElementById("pp");
+async function control(body) {
+  try { await fetch("/api/control", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}); } catch (e) {}
+}
+ppEl.onclick = () => control({action: "toggle"});
+document.getElementById("back").onclick = () => control({action: "seek", frame: +seekEl.value - Math.round(10 * fps)});
+document.getElementById("fwd").onclick = () => control({action: "seek", frame: +seekEl.value + Math.round(10 * fps)});
+seekEl.addEventListener("input", () => { dragging = true;
+  document.getElementById("time").textContent = `${fmt(seekEl.value / fps)} / ${fmt((+seekEl.max + 1) / fps)}`; });
+seekEl.addEventListener("change", () => { control({action: "seek", frame: +seekEl.value}); setTimeout(() => dragging = false, 600); });
+document.addEventListener("keydown", e => { if (e.target.tagName === "INPUT" && e.target.type !== "range") return;
+  if (e.code === "Space") { e.preventDefault(); control({action: "toggle"}); }
+  if (e.code === "ArrowLeft") { e.preventDefault(); document.getElementById("back").click(); }
+  if (e.code === "ArrowRight") { e.preventDefault(); document.getElementById("fwd").click(); } });
+// reconnect: the MJPEG <img> dies if the server restarts; reload it until it works again
+const cam = document.getElementById("cam");
+cam.onerror = () => { streamDown = true; setTimeout(() => { cam.src = "/stream/camera?t=" + Date.now(); }, 2000); };
+cam.onload = () => { streamDown = false; };
+function setConn(ok) { const c = document.getElementById("conn");
+  c.className = "conn " + (ok ? "ok" : "bad"); c.textContent = ok ? "● connected" : "● reconnecting…"; }
+async function poll(once) {
+  try {
+    const r = await (await fetch("/api/state", {cache: "no-store"})).json(), s = r.state;
+    if (failures > 0) {                       // server came back: reload layout and stream
+      failures = 0; if (!Object.keys(polys).length) loadLayout(); cam.src = "/stream/camera?t=" + Date.now(); }
+    setConn(true);
+    ppEl.innerHTML = r.paused ? "&#9654;" : "&#10074;&#10074;";
+    document.getElementById("live").classList.toggle("paused", !!r.paused);
+    if (s && s.slots) {
+      fps = s.fps || 1;
+      seekEl.max = Math.max(0, s.frames_total - 1);
+      if (!dragging) { seekEl.value = s.frame;
+        document.getElementById("time").textContent = `${fmt(s.video_time)} / ${fmt(s.duration)}`; }
+      document.getElementById("free").textContent = s.free;
+      document.getElementById("occ").textContent = s.occupied;
+      document.getElementById("rate").textContent = (100 * s.rate).toFixed(1) + "%";
+      document.getElementById("veh").textContent = s.vehicles;
+      document.getElementById("lat").textContent = s.latency_ms + " ms";
+      document.getElementById("title").textContent = s.title;
+      document.getElementById("meta").textContent = `frame ${s.frame}/${s.frames_total} · video t=${s.video_time}s · ${s.paused ? "paused" : "playing"} · ${s.wall}`;
+      document.getElementById("foot").textContent = `detector: ${s.detector} · ${s.total} slots`;
+      for (const [id, v] of Object.entries(s.slots)) { const p = polys[id]; if (!p) continue;
+        p.setAttribute("fill", v ? "var(--occ)" : "var(--free)"); p.dataset.state = v ? "occupied" : "free"; }
+      drawChart(r.history);
+    }
+  } catch (e) { failures++; setConn(false); }
+  if (!once) setTimeout(poll, failures ? 2000 : 500);   // poll(true) = one refresh (used by the frame-exact recorder)
+}
+loadLayout(); poll();
+</script>
+</body>
+</html>

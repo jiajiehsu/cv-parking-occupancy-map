@@ -1,0 +1,14 @@
+# Python 3.12. Install PyTorch for your CUDA first, e.g.
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+ultralytics>=8.4      # YOLO11 / YOLO11-OBB (AGPL-3.0)
+opencv-python>=4.10
+numpy>=2.0
+flask>=3.0            # web dashboard
+matplotlib>=3.8       # report figures
+# optional: SAM 3 detector (gated weights: request access to facebook/sam3, then `hf auth login`)
+transformers>=5.0
+accelerate>=1.0
+huggingface_hub>=1.0
+pillow>=10
+# optional: building the slide deck
+python-pptx>=1.0

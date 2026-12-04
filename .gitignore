@@ -1,0 +1,14 @@
+data/
+outputs/
+.venv/
+*.pt
+__pycache__/
+report/rec/
+report/render/
+report/check*.png
+report/contact*.png
+*.log
+*.pyc
+.ipynb_checkpoints/
+start_dashboards.local.bat
+report/dashboard_demo_full67s.mp4

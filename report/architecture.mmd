@@ -1,0 +1,21 @@
+flowchart LR
+    V["Camera video / time-lapse<br/>(fixed or hovering)"]:::io
+    S["Slot layout (one-off)<br/>annotate_slots / auto_slots /<br/>PKLot XML"]
+    H["Homography<br/>image → 2D map<br/>(4 points or fitted from slot grid)"]
+    ST["Stabiliser<br/>ORB + affine<br/>(drone drift)"]
+    D["Vehicle detector<br/>YOLO11 (COCO / OBB)<br/>or SAM 3 text prompt<br/>+ 2×2 tiling"]
+    O["Slot occupancy<br/>box footprint ∩ slot ≥ 30%<br/>+ hysteresis"]
+    M["2D map renderer"]
+    OUT1["Annotated video<br/>+ map animation"]:::io
+    OUT2["Live web dashboard<br/>MJPEG + SVG map + stats"]:::io
+    OUT3["Evaluation vs ground truth<br/>slot acc, rate MAE"]:::io
+
+    V --> ST --> D --> O
+    S --> O
+    S --> H --> M
+    O --> M
+    M --> OUT1
+    M --> OUT2
+    O --> OUT3
+
+    classDef io fill:#1f6feb,color:#fff,stroke:#1f6feb

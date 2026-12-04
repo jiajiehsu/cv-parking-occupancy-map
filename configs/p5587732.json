@@ -1,0 +1,11 @@
+{
+ "title": "Pexels 5587732 (top-down)",
+ "video": "data/videos/p5587732.mp4",
+ "layout": "configs/p5587732_slots.json",
+ "detector": {"type": "yolo-obb", "weights": "yolo11m-obb.pt", "conf": 0.25, "imgsz": 1280},
+ "occupancy": {"footprint": 1.0, "min_cover": 0.3, "switch_frames": 5},
+ "stabilize": true,
+ "stride": 1,
+ "out_fps": 30,
+ "out_dir": "outputs/p5587732"
+}
