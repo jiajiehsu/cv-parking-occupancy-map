@@ -12,3 +12,5 @@ report/contact*.png
 .ipynb_checkpoints/
 start_dashboards.local.bat
 report/dashboard_demo_full67s.mp4
+team_pack/
+team_pack.zip
