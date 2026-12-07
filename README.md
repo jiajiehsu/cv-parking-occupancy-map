@@ -89,9 +89,9 @@ then run the pipeline.
 `"detector": {"type": "sam3", "prompt": "car", "threshold": 0.2, "tile": true}`.
 
 ## Related projects
-- [cnr-multicam-parking-map](https://github.com/jiajiehsu/cnr-multicam-parking-map): 9 cameras fused into one 2D
+- [cv-cnr-multicam-parking-map](https://github.com/jiajiehsu/cv-cnr-multicam-parking-map): 9 cameras fused into one 2D
   map (CNRPark+EXT); majority vote cuts per-slot errors by 67 %.
-- [parking-gate-alpr](https://github.com/jiajiehsu/parking-gate-alpr): entry / exit counting at a barrier gate with
+- [cv-parking-gate-alpr](https://github.com/jiajiehsu/cv-parking-gate-alpr): entry / exit counting at a barrier gate with
   licence-plate reading (AGH Parking Database).
 
 ## Repository layout
