@@ -7,6 +7,7 @@ margin: a track counts once when it goes from > +margin on one side to > margin 
 Direction convention for this camera (it stands inside the lot, looking out at the street):
   moving DOWN in the image (towards the camera)  = IN  (entering the lot)
   moving UP   in the image (away from the camera) = OUT (leaving the lot)
+With --plates, every track's licence plate is read (src/plates.py) and attached to its IN/OUT event.
 Writes <out>/<clip>.json (events + counts) and, with --video, an annotated mp4."""
 import sys, os, json, argparse, collections
 import cv2
@@ -19,11 +20,14 @@ ap.add_argument("--margin", type=float, default=75); ap.add_argument("--weights"
 ap.add_argument("--conf", type=float, default=0.25); ap.add_argument("--out", default="outputs/gate")
 ap.add_argument("--in_gap", type=float, default=5); ap.add_argument("--out_gap", type=float, default=150)
 ap.add_argument("--video", action="store_true"); ap.add_argument("--min_frames", type=int, default=5)
+ap.add_argument("--plates", action="store_true")
 a = ap.parse_args()
 os.makedirs(a.out, exist_ok=True)
 model = YOLO(a.weights)
 VEH = [k for k, v in model.names.items() if v in ("car", "truck", "bus", "motorcycle")]
 summary = {}
+if a.plates:
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src")); from plates import PlateReader
 for clip in a.clips:
     name = os.path.splitext(os.path.basename(clip))[0]
     cap = cv2.VideoCapture(clip); fps = cap.get(cv2.CAP_PROP_FPS) or 25
@@ -44,6 +48,7 @@ for clip in a.clips:
     vw = cv2.VideoWriter(f"{a.out}/{name}.mp4", cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H)) if a.video else None
     state = {}; seen = collections.Counter(); trail = collections.defaultdict(list); ftrail = collections.defaultdict(list); counted = {}
     events = []; n_in = n_out = 0; i = 0
+    pr = PlateReader() if a.plates else None
     while True:
         ok, frame = cap.read()
         if not ok: break
@@ -51,6 +56,7 @@ for clip in a.clips:
         if r.boxes.id is not None:
             for (x1, y1, x2, y2), tid, cls in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.id.int().cpu().tolist(), r.boxes.cls.int().cpu().tolist()):
                 fx, fy = (x1 + x2) / 2, y2; seen[tid] += 1; trail[tid].append((int(fx), int(fy))); ftrail[tid].append((i, int(fx), int(fy), int(x2 - x1)))
+                if pr is not None: pr.update(frame, tid, (x1, y1, x2, y2), i)
                 d = fy - line                                           # > 0: below the post line (lot side)
                 # Two counting lines: the entry arm stands at the posts, but the exit lane's arm is set back towards
                 # the street, so cars waiting to leave are already ~100 px past the posts. IN = a track first seen
@@ -69,7 +75,12 @@ for clip in a.clips:
                 if vw is not None:
                     col = (60, 200, 60) if counted.get(tid) == "IN" else (0, 140, 255) if counted.get(tid) == "OUT" else (255, 200, 80)
                     cv2.rectangle(frame, (int(x1), int(y1)), (int(x2), int(y2)), col, 2)
-                    cv2.putText(frame, "#%d %s" % (tid, counted.get(tid, "")), (int(x1), int(y1) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.7, col, 2)
+                    ptxt = pr.plate(tid)[0] if pr is not None else None
+                    lbl = "#%d %s %s" % (tid, counted.get(tid, ""), ptxt or "")
+                    (tw, th), _ = cv2.getTextSize(lbl, cv2.FONT_HERSHEY_SIMPLEX, 1.0, 2)
+                    ty = max(th + 10, int(y1) - 8)
+                    cv2.rectangle(frame, (int(x1), ty - th - 8), (int(x1) + tw + 10, ty + 6), (20, 20, 20), -1)
+                    cv2.putText(frame, lbl, (int(x1) + 5, ty), cv2.FONT_HERSHEY_SIMPLEX, 1.0, col, 2)
                     cv2.polylines(frame, [np.array(trail[tid][-60:], np.int32)], False, col, 2); cv2.circle(frame, (int(fx), int(fy)), 5, col, -1)
         if vw is not None:
             cv2.line(frame, (0, int(line)), (W, int(line)), (255, 120, 0), 2)
@@ -78,7 +89,12 @@ for clip in a.clips:
             vw.write(frame)
         i += 1
     cap.release(); vw and vw.release()
-    summary[name] = {"line_y": line, "trails": {str(t): ftrail[t][::5] for t in ftrail if seen[t] >= 15}, "IN": n_in, "OUT": n_out, "events": events, "frames": i, "tracks": len(seen)}
-    print(name, "line", int(line), "IN", n_in, "OUT", n_out, [(e["dir"], e["t_s"], e["class"]) for e in events], flush=True)
+    plates = {}
+    if pr is not None:
+        for tid in pr.reads:
+            t, n, c = pr.plate(tid); plates[str(tid)] = {"plate": t, "reads": n, "conf": round(c, 3), "frames_seen": seen[tid]}
+        for e in events: e["plate"] = plates.get(str(e["track"]), {}).get("plate")
+    summary[name] = {"line_y": line, "trails": {str(t): ftrail[t][::5] for t in ftrail if seen[t] >= 15}, "IN": n_in, "OUT": n_out, "events": events, "plates": plates, "frames": i, "tracks": len(seen)}
+    print(name, "line", int(line), "IN", n_in, "OUT", n_out, [(e["dir"], e["t_s"], e["class"], e.get("plate")) for e in events], flush=True)
     json.dump(summary[name], open(f"{a.out}/{name}.json", "w"), indent=1)
 json.dump(summary, open(f"{a.out}/summary.json", "w"), indent=1)

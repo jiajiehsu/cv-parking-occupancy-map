@@ -129,6 +129,22 @@ already passed the posts (one line gave 5 false exits).
   exit) after re-checking the frames the counter flagged; with the original labels the score is 20/22.
 - Code: `experiments/gate_count.py`; the labels and their revision history are kept with the (local) data.
 
+### Licence-plate reading at the gate
+With `--plates`, every tracked vehicle's crop is read by [fast-alpr](https://github.com/ankandrew/fast-alpr) (MIT;
+YOLOv9 plate detector + CCT OCR, default global models, not fine-tuned). Up to 15 reads per track are combined by a
+confidence-weighted per-character vote, and the plate is attached to the track's IN / OUT event.
+
+```bash
+python experiments/gate_count.py data/agh/src*.avi --plates --video --out outputs/gate_plates
+python experiments/plate_eval.py outputs/gate_plates
+```
+
+- AGH ground truth (one plate per clip): **22 / 22 plates exact, 0 % character errors**; gate counts unchanged
+  (22 / 22 clips). Scoring rule fixed before the run: the clip's answer is the track with the most plate reads.
+- Caveats: one camera, daylight, plates close to the camera and well lit; no tuning was done on these clips, but
+  they are the same clips used to set the counting lines. Runs on CPU (~0.1–0.3 s per read).
+- Plate numbers are personal data: outputs with plates are written to `outputs/` (git-ignored) and are not published.
+
 ## Repository layout
 ```
 src/          pipeline, detectors, occupancy, layout/homography, rendering

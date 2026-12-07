@@ -12,3 +12,4 @@ huggingface_hub>=1.0
 pillow>=10
 # optional: building the slide deck
 python-pptx>=1.0
+fast-alpr[onnx]>=0.4   # optional: licence-plate reading (experiments/gate_count.py --plates)
