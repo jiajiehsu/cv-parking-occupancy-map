@@ -88,62 +88,11 @@ then run the pipeline.
 [facebook/sam3](https://huggingface.co/facebook/sam3), run `hf auth login`, then set
 `"detector": {"type": "sam3", "prompt": "car", "threshold": 0.2, "tile": true}`.
 
-## Extensions
-
-### Multi-camera fusion into one map (CNRPark-EXT, 9 cameras, 164 slots)
-Nine cameras watch one lot; 114 slots are seen by 2–4 cameras. Each camera is evaluated per slot (YOLO11x, 2×2
-tiles), then the decisions for the same slot are fused. Threshold chosen on 3 days (sunny / overcast / rainy) and
-frozen for the other **20 test days** (144,965 camera-slot labels).
-
-| On slots seen by ≥ 2 cameras | Accuracy |
-|---|---|
-| One camera view (average) | 98.50 % |
-| Nearest camera | 99.36 % |
-| Most accurate camera per slot (chosen on selection days) | 99.44 % |
-| **Majority vote** | **99.50 %** (errors −67 %) |
-
-- Single-camera accuracy is 98.6 % overall; camera 1, which looks along the rows, is the weakest (95.5 %).
-- More views help: majority vote 99.44 / 99.61 / 99.74 % for slots seen by 2 / 3 / 4 cameras.
-- The cameras do not fire at the same moment; their labels for the same slot in the same 30-min window disagree
-  1.7 % of the time, which bounds any fusion.
-- The lot has no published plan: `tools/build_cnr_map.py` builds a schematic map from the shared slot ids
-  (a single ground-plane homography per camera fails on these wide-angle lenses, see `tools/fit_cnr_map.py`).
-
-<p>
-<img src="report/fig_cnr_fusion.png" width="98%">
-</p>
-<p>
-<img src="report/fig_cnr_map.png" width="98%">
-</p>
-
-Code: `experiments/cnr_detect.py` (cached detections), `experiments/cnr_eval.py` (single camera + 5 fusion rules),
-`experiments/cnr_check_shared_ids.py` (checks that one id is one physical slot across cameras).
-
-### Entrance / exit counting at a barrier gate (AGH Parking Database)
-YOLO11m + ByteTrack follow each vehicle's ground point; the counting line is found automatically from the yellow
-barrier post. Two lines are needed: the exit arm is set back toward the street, so cars waiting to leave have
-already passed the posts (one line gave 5 false exits).
-
-- 22 clips (~20 s each), labelled by hand: 11 entries and 4 exits, all counted, no false counts (22/22 clips).
-- **Not an independent test**: the rules were tuned on the same 22 clips, and two clips were relabelled (no exit →
-  exit) after re-checking the frames the counter flagged; with the original labels the score is 20/22.
-- Code: `experiments/gate_count.py`; the labels and their revision history are kept with the (local) data.
-
-### Licence-plate reading at the gate
-With `--plates`, every tracked vehicle's crop is read by [fast-alpr](https://github.com/ankandrew/fast-alpr) (MIT;
-YOLOv9 plate detector + CCT OCR, default global models, not fine-tuned). Up to 15 reads per track are combined by a
-confidence-weighted per-character vote, and the plate is attached to the track's IN / OUT event.
-
-```bash
-python experiments/gate_count.py data/agh/src*.avi --plates --video --out outputs/gate_plates
-python experiments/plate_eval.py outputs/gate_plates
-```
-
-- AGH ground truth (one plate per clip): **22 / 22 plates exact, 0 % character errors**; gate counts unchanged
-  (22 / 22 clips). Scoring rule fixed before the run: the clip's answer is the track with the most plate reads.
-- Caveats: one camera, daylight, plates close to the camera and well lit; no tuning was done on these clips, but
-  they are the same clips used to set the counting lines. Runs on CPU (~0.1–0.3 s per read).
-- Plate numbers are personal data: outputs with plates are written to `outputs/` (git-ignored) and are not published.
+## Related projects
+- [cnr-multicam-parking-map](https://github.com/jiajiehsu/cnr-multicam-parking-map): 9 cameras fused into one 2D
+  map (CNRPark+EXT); majority vote cuts per-slot errors by 67 %.
+- [parking-gate-alpr](https://github.com/jiajiehsu/parking-gate-alpr): entry / exit counting at a barrier gate with
+  licence-plate reading (AGH Parking Database).
 
 ## Repository layout
 ```
@@ -160,11 +109,6 @@ report/       figures, slide deck, demo video
 - **PKLot**: Almeida et al., *PKLot – A robust dataset for parking lot classification*, Expert Systems with
   Applications 42(11), 2015 (CC BY 4.0). Not redistributed here.
 - Top-down video: [Pexels 5587732](https://www.pexels.com/video/5587732/) (Pexels licence). Not redistributed here.
-- **CNRPark+EXT**: Amato et al., *Deep learning for decentralized parking lot occupancy detection*, Expert Systems
-  with Applications 72, 2017 ([cnrpark.it](http://cnrpark.it/)), ODbL v1.0. Not redistributed here;
-  `configs/cnr_map.json` is derived from its slot coordinates and is shared under ODbL v1.0.
-- **AGH Parking Database** ([qoe.agh.edu.pl/parking-database](https://qoe.agh.edu.pl/parking-database/)): Leszczuk
-  et al., MCSS 2011; free for research with citation. Not redistributed here.
 - **SAM 3** weights: Meta, SAM License, gated on Hugging Face. Not redistributed here.
 - Tiled inference follows the idea of SAHI (Akyon et al., ICIP 2022).
 
